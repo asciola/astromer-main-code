@@ -10,6 +10,8 @@ TARGETS
     z  Z_FIT     redshift
     m  LOGMBH    log10 black-hole mass
     e  LOGEDD    log10 Eddington ratio = LOGLBOL - 38.1 - LOGMBH
+    t  LOGTAU    log10 correlation length [days], synthetic curves only
+                 (synth_tau_records.py)
 Rows without a usable mass (mbh_valid == False, or label_valid == False in an
 older lc_index.csv: LOGMBH sentinel 0.0 / err -1.0) are dropped from the m and e
 fits, and from z as well unless --keep-invalid-for-z is passed. Rows whose target
@@ -71,7 +73,7 @@ from sklearn.model_selection import KFold
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import StandardScaler
 
-TARGETS = {'z': 'Z_FIT', 'm': 'LOGMBH', 'e': 'LOGEDD'}
+TARGETS = {'z': 'Z_FIT', 'm': 'LOGMBH', 'e': 'LOGEDD', 't': 'LOGTAU'}
 BAND_ORDER = {'g': 0, 'r': 1, 'i': 2}
 # Photometric summary statistics written by agn_to_tfrecord.py. Used both as a
 # standalone control ("stats_only") and, with --with-stats, appended to the

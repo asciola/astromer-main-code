@@ -71,6 +71,10 @@ Each script has a detailed docstring. Read it before changing the script. The da
 5. `fit_regressor.py` needs no TF (MLP uses torch). It averages or concatenates bands to one row per source and runs KFold out-of-fold predictions. It also fits a "summary statistics only" **control**, adds those stats to the embeddings with `--with-stats`, and runs a paired bootstrap against the control. It writes `summary.csv`, `predictions.csv`, and `bootstrap_vs_reference.csv` to `--out-dir`. To tune the MLP once, run `--tune`, then pass the resulting `mlp_config.json` to every run with `--mlp-config`.
 6. Analysis of the outputs: `summarize_results.py` (tables, including LaTeX), `plot_window_trend.py`, `plot_true_vs_pred.py`, `length_mass_gain.py`, `oof_complementarity.py`.
 
+Synthetic data for the window-length question (both write `train/`, `validation/` and a labelled `fold_0/test/` that the steps above consume):
+- `synth_tau_records.py` is the current plan. It makes fully synthetic damped-random-walk curves (regular cadence) with the correlation length tau drawn directly and the amplitude independent of it. It is meant for pretraining short- and long-window models (base and MHLA) on it and regressing log tau with `fit_regressor.py --targets t` (column `LOGTAU`).
+- `synth_drw_records.py` is the earlier version: tau derived from a black-hole mass, real ZTF cadences, mass as the target.
+
 `cluster_results/` holds the SLURM scripts (`run_ridge*.sh`, `run_agn_mlp.sh`) and outputs pulled back from the cluster. Cluster data lives under `/n/holylabs/protopapas_lab/Lab/asciola/`.
 
 **Model naming is parsed by the downstream scripts**. Keep the experiment names in this form:
