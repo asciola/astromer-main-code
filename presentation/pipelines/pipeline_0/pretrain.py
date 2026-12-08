@@ -30,8 +30,10 @@ from presentation.pipelines.steps.load_data import build_loader
 from presentation.pipelines.steps.metrics import evaluate_ft
 
 import subprocess
+import sys
 
 def verify_gpu_setup():
+    """Print what TensorFlow and the hardware see. Returns (TF GPUs, nvidia-smi name)."""
     print("-" * 30)
     print("DEVICE HARDWARE CHECK")
     
@@ -44,6 +46,7 @@ def verify_gpu_setup():
             print(f"TensorFlow found: {gpu}")
 
     # Check the actual hardware name via nvidia-smi
+    gpu_name = None
     try:
         gpu_name = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
@@ -51,7 +54,9 @@ def verify_gpu_setup():
         ).strip()
         print(f"Hardware Identity: {gpu_name}")
         
-        if "H200" in gpu_name:
+        if not gpus:
+            print("CRITICAL: the hardware has a GPU, but TensorFlow cannot use it.")
+        elif "H200" in gpu_name:
             print("SUCCESS: Running on NVIDIA H200 (Hopper).")
         else:
             print(f"WARNING: Expected H200 but found {gpu_name}. Metrics may vary.")
@@ -59,8 +64,27 @@ def verify_gpu_setup():
     except Exception as e:
         print(f"Could not run nvidia-smi: {e}")
     print("-" * 30 + "\n")
+    return gpus, gpu_name
 
-verify_gpu_setup()
+TF_GPUS, HW_GPU = verify_gpu_setup()
+
+
+def require_gpu(opt):
+    """Stop, rather than train on the CPU, when --gpu asks for a GPU TensorFlow cannot see.
+
+    Training silently fell back to the CPU this way on an allocated H200 (about 6.6 s
+    per batch). --gpu -1 trains on the CPU on purpose."""
+    if opt.gpu in ('-1', '') or TF_GPUS:
+        return
+    seen = (f"The hardware has a GPU ({HW_GPU}), so TensorFlow cannot load CUDA: "
+            "a library, driver or environment problem." if HW_GPU else
+            "No GPU is visible at all (nvidia-smi did not run): is this a GPU node, "
+            "and did the job request one (--gres=gpu:1)?")
+    sys.exit(f"[ERROR] --gpu {opt.gpu} asks for a GPU, but TensorFlow found none. {seen}\n"
+             "  TensorFlow's own reason is in its startup log:\n"
+             "    TF_CPP_MIN_LOG_LEVEL=0 python -c \"import tensorflow as tf; "
+             "print(tf.config.list_physical_devices('GPU'))\"\n"
+             "  Pass --gpu -1 to train on the CPU on purpose.")
 
 def replace_config(source, target):
     for key in ['data', 'no_cache', 'exp_name', 'checkpoint', 
@@ -69,6 +93,7 @@ def replace_config(source, target):
     return target
 
 def run(opt):
+    require_gpu(opt)
     os.environ["CUDA_VISIBLE_DEVICES"] = opt.gpu
 
     ROOT = './presentation/'
