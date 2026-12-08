@@ -58,6 +58,8 @@ python -m presentation.pipelines.pipeline_0.finetune --pt-model <.../pretraining
 python -m presentation.pipelines.pipeline_0.pretrain --data <records_dir> --debug
 ```
 
+On the cluster, submit pretraining with `run_pretrain.sh` (repo root). It takes its settings from the environment at submit time (`WINDOW_SIZE`, `LATENT` for MHLA, `DATA`, `PREFIX`, ...), builds an experiment name in the form the analysis scripts parse, and `DRY_RUN=1` prints the command instead. For example: `for W in 200 400 600 800 1000; do WINDOW_SIZE=$W sbatch -J base_$W run_pretrain.sh; done`.
+
 `finetune.py` does not currently run: it imports `presentation.scripts.disttrain`, which lives at `presentation/scripts/distributed/disttrain.py` (true since the v2 import). Many bash files under `presentation/pipelines/*/bash/` and `presentation/tutorials/*.md` are stale. They call `presentation.scripts.pretrain` and `presentation.scripts.test_model`, which no longer exist. The current entry points are the ones listed above. Paths in the README that start with `context/presentation/...` actually mean `presentation/...`.
 
 Datasets for the original paper (alcock, atlas, macho, ogle): `cd data && bash get_data.sh <name>[-record]`.
