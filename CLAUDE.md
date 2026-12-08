@@ -27,6 +27,8 @@ uv sync --project envs/agn-torch  # create/update the agn env
 
 In scripts, `source activate_env.sh` (optionally `source activate_env.sh agn`) replaces the old `conda activate` two-liner. Interactively, `uv run python ...` also works and syncs first.
 
+**On a GPU node, use `activate_env.sh`, not bare `uv run`.** It also puts the venv's `site-packages/nvidia/*/lib` on `LD_LIBRARY_PATH`. TF 2.21 does not find `libcusolver.so.11` from its pip package on its own, and one missing CUDA library makes TF skip the GPU and train on the CPU ("Cannot dlopen some GPU libraries"). `pretrain.py` exits at startup when `--gpu` asks for a GPU that TF cannot see. To check a node, run `TF_CPP_MAX_VLOG_LEVEL=1 python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"`: any `dlerror` line names the missing library.
+
 uv's cache and its downloaded interpreters are kept on lab storage (`UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, set by `activate_env.sh`) because `/n/home07` sits at its quota. Both are large and freely regenerable; never put them back in `$HOME`.
 
 **TensorFlow 2.21 / Keras 3.** The tf env is Python 3.12 with TF 2.21, where `tf.keras` is Keras 3 (TF 2.21 has wheels up to cp313). The GPU libraries come from the `tensorflow[and-cuda]` extra (CUDA 12, cuDNN 9; Linux only, so a Mac gets a CPU-only TF). The extra no longer pulls in `tensorrt`, which once pinned this project to Python 3.10. TF 2.21 also dropped its `tensorboard` dependency; it is listed explicitly for viewing logs (training writes them with `tf.summary`). Before commit e4c0bbc (November 2026), the env was Python 3.11 / TF 2.14 (Keras 2), and every checkpoint in `presentation/results` was written by it. Compatibility rules:

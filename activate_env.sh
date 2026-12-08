@@ -50,4 +50,20 @@ fi
 
 # shellcheck disable=SC1091
 . "$_ae_venv/bin/activate"
-unset _ae_root _ae_venv _ae_sync
+
+# Put the pip-installed CUDA libraries (site-packages/nvidia/*/lib, from
+# tensorflow[and-cuda]) on LD_LIBRARY_PATH. TensorFlow 2.21 finds most of them on
+# its own, but not libcusolver.so.11, and one missing library makes it skip the
+# GPU entirely ("Cannot dlopen some GPU libraries") and train on the CPU. The
+# loader reads LD_LIBRARY_PATH only when a process starts, so it has to be set
+# here, not from Python. find rather than a glob: an unmatched glob is an error
+# in zsh, and a venv without CUDA libraries (a Mac) simply adds nothing.
+_ae_cuda="$(find "$_ae_venv/lib" -mindepth 5 -maxdepth 5 -type d \
+    -path '*/site-packages/nvidia/*/lib' 2>/dev/null | sort | paste -sd: -)"
+if [ -n "$_ae_cuda" ]; then
+    case ":${LD_LIBRARY_PATH:-}:" in
+        *":$_ae_cuda:"*) ;;                           # already there (sourced twice)
+        *) export LD_LIBRARY_PATH="$_ae_cuda${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
+    esac
+fi
+unset _ae_root _ae_venv _ae_sync _ae_cuda
