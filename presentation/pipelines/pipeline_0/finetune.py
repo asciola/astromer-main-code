@@ -45,7 +45,7 @@ def ft_step(opt):
                            normalize='zero-mean', 
                            sampling=False,
                            repeat=1,
-                           return_test=True)
+                           return_test=False)   # the test split is never used here
     
     train_batches = mirrored_strategy.experimental_distribute_dataset(loaders['train'])
     valid_batches = mirrored_strategy.experimental_distribute_dataset(loaders['validation'])

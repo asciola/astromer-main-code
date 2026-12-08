@@ -53,6 +53,8 @@ def load_records_v2(record_files):
         type: tf.Dataset instance
     """
 
+    if not record_files:
+        raise FileNotFoundError('[ERROR] empty list of record files')
     records_dir = os.path.dirname(record_files[0])
     raw_dataset = tf.data.TFRecordDataset(record_files)
     raw_dataset = raw_dataset.map(lambda x: deserialize(x, records_dir))
@@ -70,10 +72,29 @@ def load_records(records_dir):
     record_files = glob.glob(os.path.join(records_dir, '*.record'))
     if len(record_files) == 0:
         record_files = glob.glob(os.path.join(records_dir, '*', '*.record'))
+    if len(record_files) == 0:
+        _no_records(records_dir)
     raw_dataset = tf.data.TFRecordDataset(record_files)
 
     raw_dataset = raw_dataset.map(lambda x: deserialize(x, records_dir))
     return raw_dataset
+
+
+def _no_records(records_dir):
+    """Stop with a clear message. Without this an empty folder gives an empty
+    dataset, and training dies later with a bare StopIteration on the first batch."""
+    msg = f'[ERROR] no *.record files in {records_dir} (nor one level below it)'
+    split = os.path.basename(os.path.normpath(records_dir))
+    if split in ('train', 'validation', 'val', 'test'):
+        parent = os.path.dirname(os.path.normpath(records_dir))
+        found = sorted(d for d in os.listdir(parent)
+                       if os.path.isdir(os.path.join(parent, d))) \
+            if os.path.isdir(parent) else None
+        msg += (f'. It was looked up as the {split}/ split of {parent}, which '
+                + (f'contains {found}.' if found is not None else 'does not exist.')
+                + ' --data must be the folder that holds train/ and validation/ '
+                  '(and test/), e.g. the synthetic sets\' root rather than their fold_0/.')
+    raise FileNotFoundError(msg)
 
 def load_records_distributed(records_dir, validation, target_path):
     """

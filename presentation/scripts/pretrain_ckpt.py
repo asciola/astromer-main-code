@@ -46,7 +46,7 @@ def run(opt):
                            normalize=opt.norm,
                            sampling=opt.sampling,
                            repeat=opt.repeat,
-                           return_test=True,
+                           return_test=False,   # the test split is never used here
                            )
     # ========== COMPILE =====================================
     if opt.scheduler:
