@@ -22,15 +22,30 @@ GENERATIVE MODEL (one band per source)
            The kernel length IS tau. Simulated exactly on the curve's times, with a
            stationary start.
   tau      log-uniform on [--tau-min, --tau-max] days
-  SF_inf   log-uniform on [--sf-min, --sf-max] mag, INDEPENDENT of tau. Without this,
-           a model could read tau off the variance inside a window (a window much
-           shorter than tau sees a random walk whose spread shrinks as tau grows),
-           instead of off the correlation structure. Only SF_inf^2 / tau is
-           identifiable from a window much shorter than tau, so a long tau stays
-           hidden from a short window, as it should.
+  amplitude, chosen by --amp-mode. A window much shorter than tau sees only a random
+           walk, and the one thing it can measure is how fast that walk spreads, the
+           diffusion rate D = SF_inf^2 / tau [mag^2/day]. Whatever ties D to tau is a
+           route to tau that needs no long window.
+    diffusion  (recommended) D log-uniform on [--diff-min, --diff-max], INDEPENDENT of
+               tau, and SF_inf = sqrt(D * tau). A window much shorter than tau then
+               looks the same whatever tau is, so the only route to tau is seeing the
+               curve lose its memory, which takes a window spanning several tau. The
+               amplitude grows with tau: at the defaults SF_inf is ~0.01-0.05 mag at
+               tau = 2 d and ~0.6-2 mag at 4000 d, hence the lower noise below.
+    sf         (the first version, and the default for reproducibility) SF_inf
+               log-uniform on [--sf-min, --sf-max], independent of tau. Its 10x range
+               is narrow next to tau's 2000x, so D = SF_inf^2 / tau still pins tau down
+               well: a model-free check found a 200-point window doing almost as well
+               as a 1000-point one at every tau, so this mode shows little window
+               effect. Kept so the first data set can be regenerated.
   mag      m0 + x(t) + N(0, err). err is constant per curve up to 5% scatter, drawn
            log-uniform on [--err-min, --err-max]; m0 ~ N(--m0, --m0-scatter). The
-           loader zero-means each window, so m0 carries nothing.
+           loader zero-means each window, so m0 carries nothing. With --amp-mode
+           diffusion use lower noise (e.g. --err-min 0.002 --err-max 0.01): the
+           day-to-day step is sqrt(D) = 0.01-0.03 mag, and short-tau curves are small.
+
+  Measuring tau from ONE curve needs it to span roughly 10 tau (Kozlowski 2017,
+  A&A 597, A128), not 1-3, so even 1000 days measures tau well only below ~100 d.
   times    regular: t_k = mjd0 + k * --dt, k = 0 .. --n-points - 1, optionally jittered
            by up to +/- --dt-jitter * dt. A W-point window then spans (W - 1) * dt
            days, the same for every curve.
@@ -43,7 +58,7 @@ LABELS
   lc_index.csv (one row per curve) has the columns fit_regressor.py needs (lcid,
   source_id, band, band_name and the photometric stats) and the truth:
     LOGTAU   log10 tau [days]   (fit_regressor.py target t)
-    tau, sf_inf, err_curve, m0, dt
+    tau, sf_inf, diffusion (SF_inf^2 / tau), err_curve, m0, dt, amp_mode
     tau_bin  short / medium / long, split at --tau-edges days (default 20 and 200:
              "short" fits 10+ times into a 200-point window, "long" is longer than
              that window spans, at dt = 1 d)
@@ -56,13 +71,14 @@ OUTPUT (under --out; each part is skipped when its count is 0)
   each with *.record shards, config.toml and lc_index.csv. The parts use different
   random streams. Each shard is written to a temporary file and renamed when complete.
 
-    python synth_tau_records.py --out data/records/synth_tau
-    python -m presentation.pipelines.pipeline_0.pretrain --data data/records/synth_tau \\
+    python synth_tau_records.py --out data/records/synth_tau_diff \\
+        --amp-mode diffusion --err-min 0.002 --err-max 0.01
+    python -m presentation.pipelines.pipeline_0.pretrain --data data/records/synth_tau_diff \\
         --exp-name synthtau_6_5e-5_base_256_200_K_baseline --window-size 200 ...
     python -m extract_embeddings --pt-model <...>/pretraining \\
-        --data data/records/synth_tau/fold_0 --subset test --out emb_synthtau_200.npz
+        --data data/records/synth_tau_diff/fold_0 --subset test --out emb_synthtau_200.npz
     python fit_regressor.py --emb emb_synthtau_*.npz \\
-        --index data/records/synth_tau/fold_0/test/lc_index.csv --targets t
+        --index data/records/synth_tau_diff/fold_0/test/lc_index.csv --targets t
 
 Needs TensorFlow (the root uv env: source activate_env.sh).
 """
@@ -111,7 +127,10 @@ def make_part(name, n, subdir, args, seed):
         k = min(args.shard_size, n - done)
         path = os.path.join(out_dir, f"{shard:04d}.record")
         tau = log_uniform(args.tau_min, args.tau_max, k, rng)
-        sf_inf = log_uniform(args.sf_min, args.sf_max, k, rng)
+        if args.amp_mode == "diffusion":
+            sf_inf = np.sqrt(log_uniform(args.diff_min, args.diff_max, k, rng) * tau)
+        else:
+            sf_inf = log_uniform(args.sf_min, args.sf_max, k, rng)
         err_curve = log_uniform(args.err_min, args.err_max, k, rng)
         m0 = rng.normal(args.m0, args.m0_scatter, k)
         times = make_times(k, args, rng)
@@ -134,7 +153,9 @@ def make_part(name, n, subdir, args, seed):
                     mag_mean=mag.mean(), mag_std=mag.std(), err_med=np.median(err),
                     mag_skew=skew(mag), mag_kurt=kurtosis(mag),
                     LOGTAU=np.log10(tau[i]), tau=tau[i], tau_bin=bins[i],
-                    sf_inf=sf_inf[i], err_curve=err_curve[i], m0=m0[i], dt=args.dt))
+                    sf_inf=sf_inf[i], diffusion=sf_inf[i] ** 2 / tau[i],
+                    err_curve=err_curve[i], m0=m0[i], dt=args.dt,
+                    amp_mode=args.amp_mode))
         os.replace(tmp, path)
         done += k
         shard += 1
@@ -176,8 +197,15 @@ def main():
     p.add_argument("--tau-max", type=float, default=4000.0, help="days")
     p.add_argument("--tau-edges", type=float, nargs="+", default=[20.0, 200.0],
                    help="days; two edges give short / medium / long")
-    p.add_argument("--sf-min", type=float, default=0.05, help="mag")
-    p.add_argument("--sf-max", type=float, default=0.5, help="mag")
+    p.add_argument("--amp-mode", choices=["sf", "diffusion"], default="sf",
+                   help="draw SF_inf (sf) or D = SF_inf^2/tau (diffusion) independently "
+                        "of tau; diffusion is the one that shows a window effect")
+    p.add_argument("--sf-min", type=float, default=0.05, help="mag (--amp-mode sf)")
+    p.add_argument("--sf-max", type=float, default=0.5, help="mag (--amp-mode sf)")
+    p.add_argument("--diff-min", type=float, default=1e-4,
+                   help="mag^2/day (--amp-mode diffusion)")
+    p.add_argument("--diff-max", type=float, default=1e-3,
+                   help="mag^2/day (--amp-mode diffusion)")
     p.add_argument("--err-min", type=float, default=0.01,
                    help="mag; set both to 0 for noiseless curves")
     p.add_argument("--err-max", type=float, default=0.05, help="mag")
@@ -193,6 +221,8 @@ def main():
         p.error("need 0 < --tau-min < --tau-max")
     if args.sf_min <= 0 or args.sf_max < args.sf_min:
         p.error("need 0 < --sf-min <= --sf-max")
+    if args.diff_min <= 0 or args.diff_max < args.diff_min:
+        p.error("need 0 < --diff-min <= --diff-max")
     if args.err_max == 0:
         args.err_min = args.err_max = 1e-6   # the loader's error weighting needs err > 0
     elif args.err_min <= 0 or args.err_max < args.err_min:
