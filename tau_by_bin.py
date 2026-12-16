@@ -20,9 +20,11 @@ TABLES (log tau bins; --bin-width dex)
           positive when the longer window is better. Marked * when it exceeds the
           larger of the two windows' repeat spreads (a rough test with 2-3 repeats).
   mean prediction
-          per configuration, averaged over repeats. A model that cannot measure tau
-          in a bin predicts about the middle of the range there, so its row flattens
-          out. That matters because per-bin RMSE in the MIDDLE of the range flatters
+          per configuration, averaged over repeats, and for the reference rows (the
+          control), next to the true mean log tau of each bin (not the bin midpoint:
+          the first and last bins are usually only partly filled). A model that cannot
+          measure tau in a bin predicts about the middle of the range there, so its
+          row flattens out. That matters because per-bin RMSE in the MIDDLE of the range flatters
           such a model: guessing the middle is nearly right there.
 
 REFERENCE (--records, optional, needs TensorFlow)
@@ -80,11 +82,11 @@ def bin_edges(y, width):
 
 
 def per_bin(df, edges):
-    """RMSE, mean prediction and n per bin for one model's rows."""
+    """RMSE, mean prediction, mean true value and n per bin for one model's rows."""
     b = pd.cut(df.t_true, edges)
     g = df.assign(se=(df.t_pred - df.t_true) ** 2).groupby(b, observed=False)
     return pd.DataFrame({"rmse": g.se.mean() ** 0.5, "mean_pred": g.t_pred.mean(),
-                         "n": g.size()})
+                         "mean_true": g.t_true.mean(), "n": g.size()})
 
 
 # --- the model-free reference ---------------------------------------------------
@@ -202,6 +204,8 @@ def main():
         ref = reference(curves, index, sorted({configs[c]["window"] for c in order}), edges)
 
     n_bin = models[next(iter(models))].n
+    # true mean log tau per bin, over all rows (every model has the same sources)
+    true_mean = pred.groupby(pd.cut(pred.t_true, edges), observed=False).t_true.mean()
     keep = n_bin > 0
     pd.set_option("display.width", 250)
 
@@ -245,7 +249,9 @@ def main():
 
     # mean prediction table
     mp = {label[c]: [f"{v:.2f}" for v in meanp[c]] for c in order}
-    mp["true (bin centre)"] = [f"{(iv.left + iv.right) / 2:.2f}" for iv in bins]
+    for name, rr in refs.items():
+        mp[name[:28]] = [f"{v:.2f}" for v in rr.mean_pred]
+    mp["true (bin mean)"] = [f"{v:.2f}" for v in true_mean]
     print("\nMean predicted log tau per bin (a row that stops rising = the model is blind there)")
     print(pd.DataFrame(mp, index=bins.astype(str))[keep.to_numpy()].to_string())
 
@@ -262,8 +268,10 @@ def main():
             for b, v in zip(bins.astype(str), rr.rmse):
                 long.append((b, f"reference W={w}", "rmse", v))
         for name, rr in refs.items():
-            for b, v in zip(bins.astype(str), rr.rmse):
-                long.append((b, name, "rmse", v))
+            for b, v, mpv in zip(bins.astype(str), rr.rmse, rr.mean_pred):
+                long += [(b, name, "rmse", v), (b, name, "mean_pred", mpv)]
+        for b, v in zip(bins.astype(str), true_mean):
+            long.append((b, "true", "mean_true", v))
         pd.DataFrame(long, columns=["bin", "model", "quantity", "value"]).to_csv(
             args.out_csv, index=False)
         print(f"\nwrote {args.out_csv}")
@@ -272,7 +280,7 @@ def main():
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        x = np.array([(iv.left + iv.right) / 2 for iv in bins])[keep.to_numpy()]
+        x = true_mean.to_numpy()[keep.to_numpy()]   # partly filled end bins sit at their data
         fig, ax = plt.subplots(figsize=(7.5, 4.8))
         colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
         styles = {"base": "-"}
